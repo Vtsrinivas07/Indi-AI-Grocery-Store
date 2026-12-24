@@ -1,0 +1,39 @@
+# Environment & secrets (NEVER commit real keys)
+.env
+.env.*
+!.env.example
+!.env.demo.example
+
+# Node.js / TypeScript
+node_modules/
+dist/
+npm-debug.log*
+*.tsbuildinfo
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+.pytest_cache/
+.coverage
+htmlcov/
+*.egg-info/
+
+# Local model & vector caches
+models/
+ai-service/data/*.json
+!ai-service/data/.gitkeep
+
+# n8n runtime / temp files
+.n8n/
+n8n/tmp_*.json
+n8n/.cache/
+
+# OS & editor junk
+.DS_Store
+Thumbs.db
+*.log
+*.tmp

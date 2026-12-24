@@ -1,0 +1,42 @@
+version: "3.9"
+
+services:
+
+  # ── Primary database ───────────────────────────────────────
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: indi
+      POSTGRES_USER: indi_user
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./db/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql
+      - ./db/seed.sql:/docker-entrypoint-initdb.d/02_seed.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U indi_user -d indi"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ── LangGraph agent (FastAPI) ──────────────────────────────
+  agent:
+    build:
+      context: ./agent
+      dockerfile: Dockerfile
+    ports:
+      - "8000:8000"
+    env_file: .env
+    environment:
+      POSTGRES_URL: postgresql://indi_user:${POSTGRES_PASSWORD}@postgres:5432/indi
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+    volumes:
+      - ./models:/app/models  # fine-tuned model artifacts
+
+volumes:
+  postgres_data:

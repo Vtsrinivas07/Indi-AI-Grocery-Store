@@ -1,0 +1,84 @@
+name: Indi AI Kirana CI/CD
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+jobs:
+  test-node-and-sql:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: indi_kirana
+          POSTGRES_USER: indi_owner
+          POSTGRES_PASSWORD: owner_test_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U indi_owner -d indi_kirana"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install Node dependencies & run tests
+        run: |
+          npm ci || npm install
+          npm test
+
+      - name: Install postgresql-client & verify all SQL scripts idempotently
+        env:
+          PGPASSWORD: owner_test_password
+        run: |
+          sudo apt-get update && sudo apt-get install -y postgresql-client
+          psql -h localhost -U indi_owner -d indi_kirana -v ON_ERROR_STOP=1 -f db/schema.sql
+          psql -h localhost -U indi_owner -d indi_kirana -v ON_ERROR_STOP=1 -f db/seed.sql
+          psql -h localhost -U indi_owner -d indi_kirana -v ON_ERROR_STOP=1 -f db/n8n-setup.sql
+          psql -h localhost -U indi_owner -d indi_kirana -v ON_ERROR_STOP=1 -f db/retention-policy.sql
+          psql -h localhost -U indi_owner -d indi_kirana -v ON_ERROR_STOP=1 -v app_password=app_test_password -f db/least-privilege.sql
+          # Re-run schema + seed to prove idempotency
+          psql -h localhost -U indi_owner -d indi_kirana -v ON_ERROR_STOP=1 -f db/schema.sql
+          psql -h localhost -U indi_owner -d indi_kirana -v ON_ERROR_STOP=1 -f db/seed.sql
+
+      - name: Verify kirana_app cannot delete orders or modify audit logs
+        env:
+          PGPASSWORD: app_test_password
+        run: |
+          psql -h localhost -U kirana_app -d indi_kirana -c "SELECT COUNT(*) FROM stores;"
+          if psql -h localhost -U kirana_app -d indi_kirana -c "DELETE FROM master_orders;" 2>/dev/null; then
+            echo "ERROR: kirana_app was allowed to DELETE from master_orders!"
+            exit 1
+          fi
+          if psql -h localhost -U kirana_app -d indi_kirana -c "DELETE FROM order_audit_logs;" 2>/dev/null; then
+            echo "ERROR: kirana_app was allowed to DELETE from order_audit_logs!"
+            exit 1
+          fi
+
+  test-python-and-workflows:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install ai-service dependencies
+        run: pip install -r ai-service/requirements.txt
+
+      - name: Run ai-service & workflow integrity tests
+        run: python -m pytest ai-service/tests/ -v --tb=short
+
+      - name: Validate docker-compose.demo.yml
+        run: docker compose --env-file .env.demo.example -f docker-compose.demo.yml config --quiet

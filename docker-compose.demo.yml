@@ -1,0 +1,189 @@
+# ==============================================================================
+# Indi AI Kirana — Free Zero-Cost Edition (6 Containers, Guide Section 12)
+# Usage:
+#   1. cp .env.demo.example .env.demo
+#   2. docker compose --env-file .env.demo -f docker-compose.demo.yml up -d --build n8n app ai-service
+#   3. Open http://localhost:5678 -> create owner account
+#   4. docker compose --env-file .env.demo -f docker-compose.demo.yml up -d ngrok
+# Only ngrok -> n8n is exposed publicly; all local ports bind to 127.0.0.1.
+# ==============================================================================
+
+services:
+  # ── 1. PostgreSQL 16 (12 backend + 2 n8n tables + least-privilege user) ─────
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-indi_kirana}
+      POSTGRES_USER: ${POSTGRES_USER:-indi_owner}
+      POSTGRES_PASSWORD: ${DB_OWNER_PASSWORD}
+      DB_APP_PASSWORD: ${DB_APP_PASSWORD}
+      SHOPKEEPER_PHONE: ${SHOPKEEPER_PHONE:-919876543210}
+      DEMO_LAT: ${DEMO_LAT:-17.4485}
+      DEMO_LNG: ${DEMO_LNG:-78.3915}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - kirana_pg_data:/var/lib/postgresql/data
+      - ./db:/opt/indi-db:ro
+      - ./db/init-demo.sh:/docker-entrypoint-initdb.d/00_init_demo.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-indi_owner} -d ${POSTGRES_DB:-indi_kirana}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - kirana-demo
+
+  # ── 2. Node.js + TypeScript + Express + 5 MCP Tools (port 3000) ──────────────
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: ${POSTGRES_DB:-indi_kirana}
+      DB_APP_USER: ${DB_APP_USER:-kirana_app}
+      DB_APP_PASSWORD: ${DB_APP_PASSWORD}
+      BACKEND_API_KEY: ${BACKEND_API_KEY}
+      WHATSAPP_VERIFY_TOKEN: ${WHATSAPP_VERIFY_TOKEN:-}
+      WHATSAPP_APP_SECRET: ${WHATSAPP_APP_SECRET:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - kirana-demo
+
+  # ── 3. Python FastAPI + LangGraph + 768-dim Gemini RAG Helper (port 8000) ────
+  ai-service:
+    build:
+      context: ./ai-service
+      dockerfile: Dockerfile
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      NODE_ENV: production
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: ${POSTGRES_DB:-indi_kirana}
+      DB_APP_USER: ${DB_APP_USER:-kirana_app}
+      DB_APP_PASSWORD: ${DB_APP_PASSWORD}
+      NODE_BACKEND_URL: http://app:3000
+      BACKEND_API_KEY: ${BACKEND_API_KEY}
+      LANGGRAPH_WEBHOOK_KEY: ${LANGGRAPH_WEBHOOK_KEY}
+      GEMINI_API_KEY: ${GEMINI_API_KEY}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash-lite}
+      GEMINI_EMBEDDING_MODEL: ${GEMINI_EMBEDDING_MODEL:-gemini-embedding-001}
+      PINECONE_API_KEY: ${PINECONE_API_KEY:-}
+      PINECONE_INDEX: ${PINECONE_INDEX:-indi-products}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - kirana-demo
+
+  # ── 4. n8n-init (one-shot: provisions 6 credentials + imports workflows) ─────
+  n8n-init:
+    image: n8nio/n8n:2.22.6
+    entrypoint: ["/bin/sh", "/opt/indi-n8n/init-n8n.sh"]
+    environment:
+      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY}
+      DB_TYPE: postgresdb
+      DB_POSTGRESDB_HOST: postgres
+      DB_POSTGRESDB_PORT: "5432"
+      DB_POSTGRESDB_DATABASE: ${POSTGRES_DB:-indi_kirana}
+      DB_POSTGRESDB_USER: ${POSTGRES_USER:-indi_owner}
+      DB_POSTGRESDB_PASSWORD: ${DB_OWNER_PASSWORD}
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: ${POSTGRES_DB:-indi_kirana}
+      DB_APP_USER: ${DB_APP_USER:-kirana_app}
+      DB_APP_PASSWORD: ${DB_APP_PASSWORD}
+      WHATSAPP_TOKEN: ${WHATSAPP_TOKEN:-}
+      WHATSAPP_BUSINESS_ACCOUNT_ID: ${WHATSAPP_BUSINESS_ACCOUNT_ID:-}
+      BACKEND_API_KEY: ${BACKEND_API_KEY}
+      LANGGRAPH_WEBHOOK_KEY: ${LANGGRAPH_WEBHOOK_KEY}
+      GEMINI_API_KEY: ${GEMINI_API_KEY}
+    volumes:
+      - kirana_n8n_data:/home/node/.n8n
+      - ./n8n:/opt/indi-n8n:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+    networks:
+      - kirana-demo
+
+  # ── 5. n8n Workflow Engine (84 nodes, 9 lanes, port 5678) ────────────────────
+  n8n:
+    image: n8nio/n8n:2.22.6
+    ports:
+      - "127.0.0.1:5678:5678"
+    environment:
+      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY}
+      N8N_HOST: ${N8N_HOST:-localhost}
+      N8N_PORT: ${N8N_PORT:-5678}
+      N8N_PROTOCOL: ${N8N_PROTOCOL:-http}
+      WEBHOOK_URL: https://${NGROK_DOMAIN:-localhost:5678}/
+      N8N_EDITOR_BASE_URL: ${N8N_EDITOR_BASE_URL:-http://localhost:5678}
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
+      DB_TYPE: postgresdb
+      DB_POSTGRESDB_HOST: postgres
+      DB_POSTGRESDB_PORT: "5432"
+      DB_POSTGRESDB_DATABASE: ${POSTGRES_DB:-indi_kirana}
+      DB_POSTGRESDB_USER: ${POSTGRES_USER:-indi_owner}
+      DB_POSTGRESDB_PASSWORD: ${DB_OWNER_PASSWORD}
+      GEMINI_API_KEY: ${GEMINI_API_KEY}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash-lite}
+      WHATSAPP_TOKEN: ${WHATSAPP_TOKEN:-}
+      WHATSAPP_APP_SECRET: ${WHATSAPP_APP_SECRET:-}
+      WHATSAPP_VERIFY_TOKEN: ${WHATSAPP_VERIFY_TOKEN:-}
+      WHATSAPP_PHONE_NUMBER_ID: ${WHATSAPP_PHONE_NUMBER_ID:-}
+      LANGGRAPH_WEBHOOK_KEY: ${LANGGRAPH_WEBHOOK_KEY}
+      DEMO_LAT: ${DEMO_LAT:-17.4485}
+      DEMO_LNG: ${DEMO_LNG:-78.3915}
+      SHOPKEEPER_PHONE: ${SHOPKEEPER_PHONE:-919876543210}
+      ALERT_RECIPIENT_PHONE: ${ALERT_RECIPIENT_PHONE:-}
+    volumes:
+      - kirana_n8n_data:/home/node/.n8n
+    depends_on:
+      postgres:
+        condition: service_healthy
+      app:
+        condition: service_healthy
+      ai-service:
+        condition: service_healthy
+      n8n-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    networks:
+      - kirana-demo
+
+  # ── 6. ngrok Tunnel (Free HTTPS tunnel to n8n only) ──────────────────────────
+  ngrok:
+    image: ngrok/ngrok:latest
+    command:
+      - http
+      - --domain=${NGROK_DOMAIN}
+      - n8n:5678
+    environment:
+      NGROK_AUTHTOKEN: ${NGROK_AUTHTOKEN}
+    depends_on:
+      - n8n
+    restart: unless-stopped
+    networks:
+      - kirana-demo
+
+volumes:
+  kirana_pg_data:
+  kirana_n8n_data:
+
+networks:
+  kirana-demo:
+    driver: bridge

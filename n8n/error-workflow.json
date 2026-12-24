@@ -1,0 +1,176 @@
+{
+  "id": "indi-kirana-error-alert",
+  "name": "Indi AI Kirana - Error Alert Workflow",
+  "active": false,
+  "nodes": [
+    {
+      "id": "err_trigger",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        100,
+        200
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "err_format",
+      "name": "Format Failure Details",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        320,
+        200
+      ],
+      "parameters": {
+        "jsCode": "const err = $input.first().json || {};\nconst wf = err.workflow?.name || 'Indi AI Kirana';\nconst node = err.execution?.lastNodeExecuted || 'unknown';\nconst msg = err.execution?.error?.message || 'Unknown error';\nconst execId = err.execution?.id || 'n/a';\nreturn [{\n  json: {\n    master_order_id: 'ERR-' + execId,\n    alert_phone: String($env.ALERT_RECIPIENT_PHONE || $env.SHOPKEEPER_PHONE || '').replace(/\\D/g, ''),\n    phone_number_id: $env.WHATSAPP_PHONE_NUMBER_ID || '',\n    alert_text: `[ALERT] ${wf} failed at node \"${node}\" (exec ${execId}): ${msg}`,\n    details: { workflow: wf, node, message: msg, execution_id: execId },\n  }\n}];"
+      }
+    },
+    {
+      "id": "err_log_db",
+      "name": "Log Execution Failure",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        540,
+        200
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "cred_postgres",
+          "name": "Kirana Postgres (kirana_app)"
+        }
+      },
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO order_audit_logs (master_order_id, event_type, actor, details) VALUES ($1, 'WORKFLOW_ERROR', 'n8n-error-workflow', $2::jsonb);",
+        "options": {
+          "queryReplacement": "={{ $json.master_order_id }}, {{ JSON.stringify($json.details) }}"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "err_has_phone",
+      "name": "Has Alert Phone?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        760,
+        200
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond_err_has_phone",
+              "leftValue": "={{ Boolean($('Format Failure Details').first().json.alert_phone) }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "err_send_wa",
+      "name": "Send Owner Error Alert",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        980,
+        200
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://graph.facebook.com/v22.0/' + ($json.phone_number_id || $env.WHATSAPP_PHONE_NUMBER_ID) + '/messages' }}",
+        "options": {
+          "timeout": 15000
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ messaging_product: 'whatsapp', to: $('Format Failure Details').first().json.alert_phone, type: 'text', text: { body: $('Format Failure Details').first().json.alert_text } }) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "cred_whatsapp_bearer",
+          "name": "WhatsApp Cloud Auth"
+        }
+      },
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Format Failure Details",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Failure Details": {
+      "main": [
+        [
+          {
+            "node": "Log Execution Failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Execution Failure": {
+      "main": [
+        [
+          {
+            "node": "Has Alert Phone?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Alert Phone?": {
+      "main": [
+        [
+          {
+            "node": "Send Owner Error Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "instanceId": "indi-kirana-zero-cost"
+  }
+}
