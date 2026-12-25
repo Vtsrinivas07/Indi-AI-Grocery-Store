@@ -9,7 +9,7 @@ N8N_DIR = ROOT / "n8n"
 DB_DIR = ROOT / "db"
 
 
-def test_main_workflow_has_84_working_nodes_and_86_connections():
+def test_main_workflow_has_89_working_nodes_and_92_connections():
     wf = json.loads((N8N_DIR / "workflow.json").read_text(encoding="utf-8"))
     notes = [n for n in wf["nodes"] if n["type"] == "n8n-nodes-base.stickyNote"]
     working = [n for n in wf["nodes"] if n["type"] != "n8n-nodes-base.stickyNote"]
@@ -21,12 +21,25 @@ def test_main_workflow_has_84_working_nodes_and_86_connections():
     )
 
     assert len(notes) == 9
-    assert len(working) == 84
-    assert total_conns == 86
+    assert len(working) == 89
+    assert total_conns == 92
     assert wf["settings"]["errorWorkflow"] == "indi-kirana-error-alert"
 
     names = {n["name"] for n in working}
-    assert len(names) == 84
+    assert len(names) == 89
+    for expected_name in [
+        "Read Cart Products",
+        "Cart To Items",
+        "Send Location Request Button",
+        "Send Catalogue",
+        "Send Catalogue Fallback",
+    ]:
+        assert expected_name in names
+
+    switch = next(n for n in working if n["name"] == "Switch Route")
+    route_keys = [r["outputKey"] for r in switch["parameters"]["rules"]["values"]]
+    assert route_keys == ["order", "location", "confirm", "cancel", "pin_only", "nothing_pending", "cart", "menu"]
+
     for src, ports in wf["connections"].items():
         assert src in names
         for branches in ports.values():
@@ -38,7 +51,7 @@ def test_main_workflow_has_84_working_nodes_and_86_connections():
 def test_postgres_nodes_use_parameterized_queries_and_no_sql_interpolation():
     wf = json.loads((N8N_DIR / "workflow.json").read_text(encoding="utf-8"))
     pg_nodes = [n for n in wf["nodes"] if n["type"] == "n8n-nodes-base.postgres"]
-    assert len(pg_nodes) == 18
+    assert len(pg_nodes) == 19
 
     for node in pg_nodes:
         query = node["parameters"]["query"]
@@ -58,6 +71,7 @@ def test_no_retired_text_embedding_004_or_hardcoded_secrets():
         assert "'text-embedding-004'" not in txt
         assert "AIzaSy" not in txt
     assert 'DEFAULT_EMBEDDING_MODEL = "gemini-embedding-001"' in (ROOT / "ai-service" / "embeddings.py").read_text(encoding="utf-8")
+    assert "gemini-3.5-flash-lite" in (N8N_DIR / "workflow.json").read_text(encoding="utf-8")
 
 
 def test_error_and_meta_verify_workflows_are_valid():

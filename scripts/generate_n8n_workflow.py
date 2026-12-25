@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-Generate the Free Zero-Cost 84-node / 9-lane n8n workflow (`n8n/workflow.json`),
+Generate the Free Zero-Cost 89-node / 9-lane n8n workflow (`n8n/workflow.json`),
 the meta GET verification workflow (`n8n/meta-verify-workflow.json`), and the
-error-alert workflow (`n8n/error-workflow.json`) matching Indi-AI-Kirana-Project-Guide.pdf.
+error-alert workflow (`n8n/error-workflow.json`) matching Indi-AI-Kirana-Zero-Cost-Guide.pdf.
 """
 from __future__ import annotations
 
@@ -189,15 +189,15 @@ def build_main_workflow() -> dict:
 
     # ── 9 Sticky Notes (Lanes 1..9) ──────────────────────────────────────────
     lanes_meta = [
-        ("sn_1", "Lane 1 Note", "## 1. Receive WhatsApp Messages (11 nodes)\nVerify signature, deduplicate message_id, apply 15/10min rate limit, load 30-min session, route.", 0, 0, 2600, 240, 5),
-        ("sn_2", "Lane 2 Note", "## 2. Read the Order (9 nodes)\nDownload voice/photo/PDF, fetch RAG hints, parse items via Gemini Flash-Lite, detect language.", 0, 280, 2600, 240, 4),
-        ("sn_3", "Lane 3 Note", "## 3. No Items Found: Read-Only AI Agent (7 nodes)\nAnswer customer questions with Gemini + 5-turn memory + read-only MCP search, or ask for list.", 0, 560, 2600, 260, 3),
-        ("sn_4", "Lane 4 Note", "## 4. Delivery Location (8 nodes)\nUse pin/saved location or geocode via OpenStreetMap; reject city-only matches.", 0, 860, 2600, 240, 6),
-        ("sn_5", "Lane 5 Note", "## 5. Stores, Basket & Summary (13 nodes)\nFind stores <= 1 km, match stock, enforce INR 100 min per shop, save AWAITING_CONFIRMATION draft.", 0, 1140, 2800, 260, 2),
-        ("sn_6", "Lane 6 Note", "## 6. Customer Replied YES (18 nodes)\nAtomic draft claim, live price & stock re-check, duplicate check, transactional MCP create_orders.", 0, 1440, 3200, 280, 1),
-        ("sn_7", "Lane 7 Note", "## 7. Notify Every Store & Record Order (10 nodes)\nSplit sub-orders, queue delivery, alert every shopkeeper, confirm customer, audit log, refresh RAG.", 0, 1760, 2600, 240, 7),
-        ("sn_8", "Lane 8 Note", "## 8. Cancel & Other Replies (5 nodes)\nHandle NO, pin without list, and YES/NO with no pending draft.", 0, 2040, 2200, 220, 4),
-        ("sn_9", "Lane 9 Note", "## 9. LangGraph Webhook (3 nodes)\nProtected extra entrance (/webhook/langgraph) with x-api-key header & auto_confirm=false.", 0, 2300, 1800, 220, 3),
+        ("sn_1", "Lane 1 Note", "## 1. Receive WhatsApp Messages (11 nodes)\nVerify signature, deduplicate message_id, apply 15/10min rate limit, load 30-min session, route 8 ways.", 0, 0, 2600, 240, 5),
+        ("sn_2", "Lane 2 Note", "## 2. Read the Order (11 nodes)\nLook up WhatsApp catalogue carts in DB; download voice/photo/PDF, fetch RAG hints, parse via Gemini 3.5 Flash-Lite.", 0, 280, 2600, 300, 4),
+        ("sn_3", "Lane 3 Note", "## 3. No Items Found: Read-Only AI Agent (7 nodes)\nAnswer customer questions with Gemini + 5-turn memory + read-only MCP search, or ask for list.", 0, 620, 2600, 260, 3),
+        ("sn_4", "Lane 4 Note", "## 4. Delivery Location (9 nodes)\nUse pin/saved location or geocode via OpenStreetMap; reject city-only matches; send one-tap location button (with text fallback).", 0, 920, 2600, 240, 6),
+        ("sn_5", "Lane 5 Note", "## 5. Stores, Basket & Summary (13 nodes)\nFind stores <= 1 km, match stock, enforce INR 100 min per shop, save AWAITING_CONFIRMATION draft.", 0, 1200, 2800, 260, 2),
+        ("sn_6", "Lane 6 Note", "## 6. Customer Replied YES (18 nodes)\nAtomic draft claim, live price & stock re-check, duplicate check, transactional MCP create_orders.", 0, 1500, 3200, 280, 1),
+        ("sn_7", "Lane 7 Note", "## 7. Notify Every Store & Record Order (10 nodes)\nSplit sub-orders, queue delivery, alert every shopkeeper, confirm customer, audit log, refresh RAG.", 0, 1820, 2600, 240, 7),
+        ("sn_8", "Lane 8 Note", "## 8. Cancel & Other Replies (7 nodes)\nHandle NO, pin without list, YES/NO with no pending draft, and MENU (interactive catalogue with text fallback).", 0, 2100, 2400, 220, 4),
+        ("sn_9", "Lane 9 Note", "## 9. LangGraph Webhook (3 nodes)\nProtected extra entrance (/webhook/langgraph) with x-api-key header & auto_confirm=false.", 0, 2360, 1800, 220, 3),
     ]
     for args in lanes_meta:
         nodes.append(sticky(*args))
@@ -249,6 +249,7 @@ let mimeType = null;
 let lat = null;
 let lng = null;
 let address = null;
+let cartItems = [];
 
 if (msgType === 'text') {
   text = String(msg.text?.body || '').trim();
@@ -258,6 +259,15 @@ if (msgType === 'text') {
   lat = Number(msg.location?.latitude);
   lng = Number(msg.location?.longitude);
   address = [msg.location?.name, msg.location?.address].filter(Boolean).join(', ') || 'Pinned WhatsApp location';
+} else if (msgType === 'order') {
+  const rawCart = Array.isArray(msg.order?.product_items) ? msg.order.product_items : [];
+  cartItems = rawCart
+    .map(p => ({
+      product_id: String(p.product_retailer_id || '').trim(),
+      qty: Math.max(1, Math.round(Number(p.quantity || 1))),
+    }))
+    .filter(p => p.product_id.length > 0);
+  text = String(msg.order?.text || '').trim();
 } else if (['audio', 'voice', 'image', 'document'].includes(msgType)) {
   const mediaObj = msg[msgType] || msg.audio || msg.image || msg.document || {};
   mediaId = mediaObj.id || null;
@@ -278,6 +288,7 @@ return [{
     lat: Number.isFinite(lat) ? lat : null,
     lng: Number.isFinite(lng) ? lng : null,
     address,
+    cart_items: cartItems,
     customer_name: val?.contacts?.[0]?.profile?.name || '',
   }
 }];
@@ -343,6 +354,10 @@ if (YES_SET.has(lower)) {
   route = stage === 'AWAITING_CONFIRMATION' ? 'confirm' : 'nothing_pending';
 } else if (NO_SET.has(lower)) {
   route = stage === 'AWAITING_CONFIRMATION' ? 'cancel' : 'nothing_pending';
+} else if (msg.msg_type === 'order' && Array.isArray(msg.cart_items) && msg.cart_items.length > 0) {
+  route = 'cart';
+} else if (lower === 'menu' || lower === 'catalogue' || lower === 'catalog') {
+  route = 'menu';
 } else if (msg.msg_type === 'location') {
   route = stage === 'AWAITING_ADDRESS' ? 'location' : 'pin_only';
 } else if (stage === 'AWAITING_ADDRESS' && text.length > 0) {
@@ -378,6 +393,8 @@ return [{
                     {"outputKey": "cancel", "conditions": {"options": {"caseSensitive": True, "typeValidation": "strict"}, "conditions": [{"leftValue": "={{ $json.route }}", "rightValue": "cancel", "operator": {"type": "string", "operation": "equals"}}], "combinator": "and"}},
                     {"outputKey": "pin_only", "conditions": {"options": {"caseSensitive": True, "typeValidation": "strict"}, "conditions": [{"leftValue": "={{ $json.route }}", "rightValue": "pin_only", "operator": {"type": "string", "operation": "equals"}}], "combinator": "and"}},
                     {"outputKey": "nothing_pending", "conditions": {"options": {"caseSensitive": True, "typeValidation": "strict"}, "conditions": [{"leftValue": "={{ $json.route }}", "rightValue": "nothing_pending", "operator": {"type": "string", "operation": "equals"}}], "combinator": "and"}},
+                    {"outputKey": "cart", "conditions": {"options": {"caseSensitive": True, "typeValidation": "strict"}, "conditions": [{"leftValue": "={{ $json.route }}", "rightValue": "cart", "operator": {"type": "string", "operation": "equals"}}], "combinator": "and"}},
+                    {"outputKey": "menu", "conditions": {"options": {"caseSensitive": True, "typeValidation": "strict"}, "conditions": [{"leftValue": "={{ $json.route }}", "rightValue": "menu", "operator": {"type": "string", "operation": "equals"}}], "combinator": "and"}},
                 ]
             },
             "options": {},
@@ -395,8 +412,8 @@ return [{
     link("Find Customer & Load Session", "Route Message")
     link("Route Message", "Switch Route")
 
-    # ── LANE 2 (9 working nodes) ─────────────────────────────────────────────
-    nodes.append(if_node("l2_has_media", "Has Media Attachment?", 80, 360, "={{ Boolean($json.media_id) }}"))
+    # ── LANE 2 (11 working nodes) ────────────────────────────────────────────
+    nodes.append(if_node("l2_has_media", "Has Media Attachment?", 80, 350, "={{ Boolean($json.media_id) }}"))
     nodes.append(http_node(
         "l2_download_media",
         "Download Media",
@@ -411,7 +428,7 @@ return [{
         "l2_rag_hints",
         "Get RAG Hints",
         560,
-        360,
+        350,
         "http://ai-service:8000/rag/search",
         method="POST",
         body_expr="={{ JSON.stringify({ query: $('Route Message').first().json.raw_text || 'grocery staples', top_k: 4 }) }}",
@@ -419,7 +436,7 @@ return [{
         headers=[{"name": "Content-Type", "value": "application/json"}],
         continue_err=True,
     ))
-    nodes.append(code_node("l2_build_gemini", "Build Gemini Request", 800, 360, r"""
+    nodes.append(code_node("l2_build_gemini", "Build Gemini Request", 800, 350, r"""
 const ctx = $('Route Message').first().json;
 const rag = $input.first().json || {};
 const hints = (rag.suggested_items || []).map(i => i.name).join(', ');
@@ -473,14 +490,14 @@ return [{
         "l2_call_gemini",
         "Extract Products (AI - Gemini)",
         1040,
-        360,
-        "={{ 'https://generativelanguage.googleapis.com/v1beta/models/' + ($env.GEMINI_MODEL || 'gemini-2.5-flash-lite') + ':generateContent?key=' + $env.GEMINI_API_KEY }}",
+        350,
+        "={{ 'https://generativelanguage.googleapis.com/v1beta/models/' + ($env.GEMINI_MODEL || 'gemini-3.5-flash-lite') + ':generateContent?key=' + $env.GEMINI_API_KEY }}",
         method="POST",
         body_expr="={{ JSON.stringify($json.gemini_payload) }}",
         headers=[{"name": "Content-Type", "value": "application/json"}],
         continue_err="branch",
     ))
-    nodes.append(code_node("l2_parse_items", "Parse Extracted Items", 1280, 360, r"""
+    nodes.append(code_node("l2_parse_items", "Parse Extracted Items", 1280, 350, r"""
 const ctx = $('Build Gemini Request').first().json;
 const resp = $input.first().json || {};
 const rawOut = resp?.candidates?.[0]?.content?.parts?.[0]?.text || '';
@@ -504,7 +521,7 @@ else if (/[\u0C00-\u0C7F]/.test(t) || /\b(kavali|palu|uppu|oka|rendu)\b/i.test(t
 
 return [{ json: { ...ctx, items, address: address || ctx.address || null, detected_language: lang, gemini_failed: geminiFailed } }];
 """))
-    nodes.append(if_node("l2_any_items", "Any Items Found?", 1520, 360, "={{ Array.isArray($json.items) && $json.items.length > 0 }}"))
+    nodes.append(if_node("l2_any_items", "Any Items Found?", 1520, 350, "={{ Array.isArray($json.items) && $json.items.length > 0 }}"))
     nodes.append(code_node("l2_prep_order", "Prepare Order Input", 1760, 320, r"""
 const d = $input.first().json;
 return [{ json: { ...d, pending_items: d.items } }];
@@ -513,10 +530,36 @@ return [{ json: { ...d, pending_items: d.items } }];
         "l2_media_err",
         "Send Media Read Error",
         1760,
-        440,
+        430,
         "$json.phone",
         "'Sorry, could not read that right now. Please send your grocery list as text in a minute.'",
     ))
+    nodes.append(pg_node(
+        "l2_read_cart",
+        "Read Cart Products",
+        80,
+        480,
+        "SELECT id AS product_id, name AS product_name FROM products WHERE id = ANY($1::text[]) AND is_active = true;",
+        "={{ ($json.cart_items || []).map(i => i.product_id) }}",
+    ))
+    nodes.append(code_node("l2_cart_to_items", "Cart To Items", 320, 480, r"""
+const ctx = $('Route Message').first().json;
+const rows = $input.all().map(x => x.json).filter(r => r && r.product_id);
+const nameById = new Map(rows.map(r => [String(r.product_id), String(r.product_name)]));
+const items = (ctx.cart_items || []).map(c => ({
+  name: nameById.get(String(c.product_id)) || String(c.product_id),
+  qty: Math.max(1, Math.round(Number(c.qty || 1))),
+  product_id: String(c.product_id),
+}));
+return [{
+  json: {
+    ...ctx,
+    items,
+    pending_items: items,
+    detected_language: ctx.preferred_language || 'English',
+  }
+}];
+"""))
 
     link("Switch Route", "Has Media Attachment?", 0)
     link("Has Media Attachment?", "Download Media", 0)
@@ -528,14 +571,16 @@ return [{ json: { ...d, pending_items: d.items } }];
     link("Extract Products (AI - Gemini)", "Send Media Read Error", 1)
     link("Parse Extracted Items", "Any Items Found?")
     link("Any Items Found?", "Prepare Order Input", 0)
+    link("Switch Route", "Read Cart Products", 6)
+    link("Read Cart Products", "Cart To Items")
 
     # ── LANE 3 (7 working nodes) ─────────────────────────────────────────────
-    nodes.append(if_node("l3_is_question", "Looks Like a Question?", 80, 640, "={{ /\\?|^\\s*(do you|is |are |what |where |how |can |kya |ekkada )/i.test($json.raw_text || '') }}"))
+    nodes.append(if_node("l3_is_question", "Looks Like a Question?", 80, 700, "={{ /\\?|^\\s*(do you|is |are |what |where |how |can |kya |ekkada )/i.test($json.raw_text || '') }}"))
     nodes.append(wa_send(
         "l3_ask_list",
         "Send Ask For List",
         340,
-        740,
+        800,
         "$json.phone",
         "'Please send your grocery list, e.g. 1 Tata Salt, 1 Heritage Milk, 1 White Bread.'",
     ))
@@ -544,7 +589,7 @@ return [{ json: { ...d, pending_items: d.items } }];
         "name": "AI Agent",
         "type": "@n8n/n8n-nodes-langchain.agent",
         "typeVersion": 1.7,
-        "position": [360, 600],
+        "position": [360, 660],
         "onError": "continueErrorOutput",
         "parameters": {
             "promptType": "define",
@@ -559,16 +604,16 @@ return [{ json: { ...d, pending_items: d.items } }];
         "name": "Gemini Chat Model",
         "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
         "typeVersion": 1,
-        "position": [220, 760],
+        "position": [220, 820],
         "credentials": CRED_GEMINI,
-        "parameters": {"modelName": "={{ $env.GEMINI_MODEL || 'gemini-2.5-flash-lite' }}", "options": {"temperature": 0.2}},
+        "parameters": {"modelName": "={{ $env.GEMINI_MODEL || 'gemini-3.5-flash-lite' }}", "options": {"temperature": 0.2}},
     })
     nodes.append({
         "id": "l3_memory",
         "name": "Chat Memory",
         "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
         "typeVersion": 1.3,
-        "position": [380, 760],
+        "position": [380, 820],
         "parameters": {
             "sessionIdType": "customKey",
             "sessionKey": "={{ $json.phone }}",
@@ -580,7 +625,7 @@ return [{ json: { ...d, pending_items: d.items } }];
         "name": "MCP Search Tools",
         "type": "@n8n/n8n-nodes-langchain.toolHttpRequest",
         "typeVersion": 1.1,
-        "position": [540, 760],
+        "position": [540, 820],
         "credentials": CRED_BACKEND,
         "parameters": {
             "toolDescription": "Search nearby kirana products and prices via the backend /mcp read-only search_products tool.",
@@ -597,7 +642,7 @@ return [{ json: { ...d, pending_items: d.items } }];
         "l3_send_answer",
         "Send Agent Answer",
         700,
-        600,
+        660,
         "$('Route Message').first().json.phone",
         "$json.output || 'You can send your grocery list anytime (e.g. 1 Tata Salt, 1 Heritage Milk). Minimum INR 100 per store within 1 km, Cash on Delivery.'",
     ))
@@ -611,8 +656,8 @@ return [{ json: { ...d, pending_items: d.items } }];
     link("AI Agent", "Send Agent Answer", 0)
     link("AI Agent", "Send Agent Answer", 1)
 
-    # ── LANE 4 (8 working nodes) ─────────────────────────────────────────────
-    nodes.append(code_node("l4_get_addr", "Get / Ask Address", 80, 920, r"""
+    # ── LANE 4 (9 working nodes) ─────────────────────────────────────────────
+    nodes.append(code_node("l4_get_addr", "Get / Ask Address", 80, 980, r"""
 const base = $('Route Message').first().json;
 const fromOrder = $input.first().json || {};
 const pendingItems = fromOrder.pending_items || base.session_draft?.items || [];
@@ -620,6 +665,7 @@ const lat = base.lat ?? base.saved_lat ?? null;
 const lng = base.lng ?? base.saved_lng ?? null;
 const typedAddress = base.route === 'location' ? base.raw_text : (fromOrder.address || null);
 const deliveryType = base.lat !== null ? 'pin' : (base.saved_lat !== null && !typedAddress ? 'saved' : 'address');
+const detectedLanguage = fromOrder.detected_language || base.session_draft?.language || base.preferred_language || 'English';
 return [{
   json: {
     ...base,
@@ -629,21 +675,22 @@ return [{
     typed_address: typedAddress,
     needs_geocode: Boolean(typedAddress && lat === null),
     delivery_type: deliveryType,
+    detected_language: detectedLanguage,
   }
 }];
 """))
-    nodes.append(if_node("l4_needs_geo", "Has Typed Address?", 320, 920, "={{ $json.needs_geocode === true }}"))
+    nodes.append(if_node("l4_needs_geo", "Has Typed Address?", 320, 980, "={{ $json.needs_geocode === true }}"))
     nodes.append(http_node(
         "l4_geocode",
         "Resolve Location (Geocode)",
         560,
-        880,
+        940,
         "={{ 'https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=in&addressdetails=1&q=' + encodeURIComponent($json.typed_address) }}",
         method="GET",
         headers=[{"name": "User-Agent", "value": "IndiAIKirana/1.0"}],
         continue_err=True,
     ))
-    nodes.append(code_node("l4_precision", "Check Address Precision", 800, 920, r"""
+    nodes.append(code_node("l4_precision", "Check Address Precision", 800, 980, r"""
 const ctx = $('Get / Ask Address').first().json;
 const geo = $input.all().map(x => x.json).filter(x => x && x.lat && x.lon);
 let lat = ctx.lat;
@@ -667,22 +714,35 @@ if (ctx.needs_geocode && geo.length > 0) {
 
 return [{ json: { ...ctx, lat, lng, address: addr, has_usable_location: precise } }];
 """))
-    nodes.append(if_node("l4_usable", "Has Usable Coordinates?", 1040, 920, "={{ $json.has_usable_location === true }}"))
+    nodes.append(if_node("l4_usable", "Has Usable Coordinates?", 1040, 980, "={{ $json.has_usable_location === true }}"))
     nodes.append(pg_node(
         "l4_save_awaiting_addr",
         "Save Pending List (Awaiting Address)",
         1280,
-        980,
+        1040,
         """INSERT INTO n8n_sessions (phone, stage, draft, updated_at)
 VALUES ($1, 'AWAITING_ADDRESS', $2::jsonb, NOW())
 ON CONFLICT (phone) DO UPDATE SET stage = 'AWAITING_ADDRESS', draft = EXCLUDED.draft, updated_at = NOW();""",
         "={{ $json.phone }}, {{ JSON.stringify({ items: $json.items, language: $json.detected_language || 'English' }) }}",
     ))
+    nodes.append(http_node(
+        "l4_send_loc_btn",
+        "Send Location Request Button",
+        1520,
+        1040,
+        "={{ 'https://graph.facebook.com/v22.0/' + ($('Check Address Precision').first().json.phone_number_id || $env.WHATSAPP_PHONE_NUMBER_ID) + '/messages' }}",
+        method="POST",
+        body_expr="={{ JSON.stringify({ messaging_product: 'whatsapp', to: $('Check Address Precision').first().json.phone, type: 'interactive', interactive: { type: 'location_request_message', body: { text: 'Tap Send location to share where we should deliver. You can also type your full street address with area and city.' }, action: { name: 'send_location' } } }) }}",
+        cred=CRED_WA,
+        headers=[{"name": "Content-Type", "value": "application/json"}],
+        timeout=15000,
+        continue_err="branch",
+    ))
     nodes.append(wa_send(
         "l4_ask_pin",
         "Ask For Location Pin",
-        1520,
-        980,
+        1760,
+        1040,
         "$('Check Address Precision').first().json.phone",
         "'Please share your location pin (best), or type your full street address with area and city (a city name alone is too broad for the 1 km radius).'",
     ))
@@ -690,12 +750,13 @@ ON CONFLICT (phone) DO UPDATE SET stage = 'AWAITING_ADDRESS', draft = EXCLUDED.d
         "l4_save_loc",
         "Save Customer Location",
         1280,
-        880,
+        940,
         """UPDATE customers SET lat = $2, lng = $3, saved_address = COALESCE($4, saved_address) WHERE phone = $1 RETURNING id;""",
         "={{ $json.phone }}, {{ $json.lat }}, {{ $json.lng }}, {{ $json.address || 'Pinned WhatsApp location' }}",
     ))
 
     link("Prepare Order Input", "Get / Ask Address")
+    link("Cart To Items", "Get / Ask Address")
     link("Switch Route", "Get / Ask Address", 1)
     link("Get / Ask Address", "Has Typed Address?")
     link("Has Typed Address?", "Resolve Location (Geocode)", 0)
@@ -704,23 +765,24 @@ ON CONFLICT (phone) DO UPDATE SET stage = 'AWAITING_ADDRESS', draft = EXCLUDED.d
     link("Check Address Precision", "Has Usable Coordinates?")
     link("Has Usable Coordinates?", "Save Customer Location", 0)
     link("Has Usable Coordinates?", "Save Pending List (Awaiting Address)", 1)
-    link("Save Pending List (Awaiting Address)", "Ask For Location Pin")
+    link("Save Pending List (Awaiting Address)", "Send Location Request Button")
+    link("Send Location Request Button", "Ask For Location Pin", 1)
 
     # ── LANE 5 (13 working nodes) ────────────────────────────────────────────
     nodes.append(mcp_call(
         "l5_nearby",
         "Find Nearby Stores",
         80,
-        1220,
+        1280,
         "search_nearby_stores",
         "{ lat: $('Check Address Precision').first().json.lat, lng: $('Check Address Precision').first().json.lng, radius_km: 1.0 }",
     ))
-    nodes.append(if_node("l5_any_store", "Any Store Within 1 km?", 300, 1220, "={{ ($json.result?.structuredContent || []).length > 0 }}"))
+    nodes.append(if_node("l5_any_store", "Any Store Within 1 km?", 300, 1280, "={{ ($json.result?.structuredContent || []).length > 0 }}"))
     nodes.append(pg_node(
         "l5_clear_oao",
         "Clear Draft (Out Of Area)",
         520,
-        1300,
+        1360,
         "DELETE FROM n8n_sessions WHERE phone = $1;",
         "={{ $('Check Address Precision').first().json.phone }}",
     ))
@@ -728,7 +790,7 @@ ON CONFLICT (phone) DO UPDATE SET stage = 'AWAITING_ADDRESS', draft = EXCLUDED.d
         "l5_send_oao",
         "Send Out Of Area Reply",
         740,
-        1300,
+        1360,
         "$('Check Address Precision').first().json.phone",
         "'No partner kirana store found within 1 km of your location.'",
     ))
@@ -736,11 +798,11 @@ ON CONFLICT (phone) DO UPDATE SET stage = 'AWAITING_ADDRESS', draft = EXCLUDED.d
         "l5_match",
         "Match Requested Products",
         520,
-        1180,
+        1240,
         "search_products",
         "{ lat: $('Check Address Precision').first().json.lat, lng: $('Check Address Precision').first().json.lng, items: $('Check Address Precision').first().json.items, radius_km: 1.0 }",
     ))
-    nodes.append(code_node("l5_build_basket", "Build Basket by Store", 740, 1180, r"""
+    nodes.append(code_node("l5_build_basket", "Build Basket by Store", 740, 1240, r"""
 const loc = $('Check Address Precision').first().json;
 const res = $input.first().json?.result?.structuredContent || {};
 const recommended = res.recommended_stores || [];
@@ -770,12 +832,12 @@ return [{
   }
 }];
 """))
-    nodes.append(if_node("l5_min_ok", "Every Store >= INR 100?", 960, 1180, "={{ $json.every_store_meets_minimum === true }}"))
+    nodes.append(if_node("l5_min_ok", "Every Store >= INR 100?", 960, 1240, "={{ $json.every_store_meets_minimum === true }}"))
     nodes.append(pg_node(
         "l5_clear_min",
         "Clear Draft (Below Minimum)",
         1180,
-        1280,
+        1340,
         "DELETE FROM n8n_sessions WHERE phone = $1;",
         "={{ $json.phone }}",
     ))
@@ -783,11 +845,11 @@ return [{
         "l5_send_min",
         "Send Minimum Shortfall Reply",
         1400,
-        1280,
+        1340,
         "$('Build Basket by Store').first().json.phone",
         "$('Build Basket by Store').first().json.minimum_shortfall_text",
     ))
-    nodes.append(code_node("l5_prep_summary", "Prepare Order Summary", 1180, 1160, r"""
+    nodes.append(code_node("l5_prep_summary", "Prepare Order Summary", 1180, 1220, r"""
 const b = $input.first().json;
 const lines = ['Order Summary (Indi AI Kirana)', ''];
 for (const s of b.recommended_stores) {
@@ -827,7 +889,7 @@ return [{ json: { ...b, summary_text: lines.join('\n'), draft } }];
         "l5_save_draft",
         "Save Pending Draft",
         1400,
-        1160,
+        1220,
         """INSERT INTO n8n_sessions (phone, stage, draft, updated_at)
 VALUES ($1, 'AWAITING_CONFIRMATION', $2::jsonb, NOW())
 ON CONFLICT (phone) DO UPDATE SET stage = 'AWAITING_CONFIRMATION', draft = EXCLUDED.draft, updated_at = NOW();""",
@@ -837,11 +899,11 @@ ON CONFLICT (phone) DO UPDATE SET stage = 'AWAITING_CONFIRMATION', draft = EXCLU
         "l5_send_summary",
         "Send Order Summary",
         1620,
-        1160,
+        1220,
         "$('Prepare Order Summary').first().json.phone",
         "$('Prepare Order Summary').first().json.summary_text",
     ))
-    nodes.append(code_node("l5_norm", "Normalize Summary Output", 1840, 1160, "return $input.all();"))
+    nodes.append(code_node("l5_norm", "Normalize Summary Output", 1840, 1220, "return $input.all();"))
 
     link("Save Customer Location", "Find Nearby Stores")
     link("Find Nearby Stores", "Any Store Within 1 km?")
@@ -862,23 +924,23 @@ ON CONFLICT (phone) DO UPDATE SET stage = 'AWAITING_CONFIRMATION', draft = EXCLU
         "l6_claim_draft",
         "Claim Pending Order",
         60,
-        1520,
+        1580,
         "DELETE FROM n8n_sessions WHERE phone = $1 AND stage = 'AWAITING_CONFIRMATION' AND updated_at > NOW() - INTERVAL '30 minutes' RETURNING phone, stage, draft;",
         "={{ $json.phone }}",
     ))
-    nodes.append(if_node("l6_draft_found", "Draft Found?", 260, 1520, "={{ Boolean($json.draft && $json.draft.stores) }}"))
-    nodes.append(code_node("l6_stop_quiet", "Stop Quietly", 460, 1620, "return [];"))
+    nodes.append(if_node("l6_draft_found", "Draft Found?", 260, 1580, "={{ Boolean($json.draft && $json.draft.stores) }}"))
+    nodes.append(code_node("l6_stop_quiet", "Stop Quietly", 460, 1680, "return [];"))
     nodes.append(pg_node(
         "l6_reval_query",
         "Revalidate Price & Stock",
         460,
-        1480,
+        1540,
         """SELECT sp.store_id, sp.product_id, sp.price::double precision AS live_price, sp.stock_qty, sp.is_available
 FROM store_products sp
 WHERE sp.store_id = ANY($1::text[]);""",
         "={{ ($json.draft.stores || []).map(s => s.store_id) }}",
     ))
-    nodes.append(code_node("l6_compare", "Compare Live Price & Stock", 680, 1480, r"""
+    nodes.append(code_node("l6_compare", "Compare Live Price & Stock", 680, 1540, r"""
 const msg = $('Route Message').first().json;
 const claimed = $('Claim Pending Order').first().json;
 const draft = claimed.draft;
@@ -920,13 +982,13 @@ return [{
   }
 }];
 """))
-    nodes.append(if_node("l6_unchanged", "Stock & Price Unchanged?", 900, 1480, "={{ $json.unchanged === true }}"))
-    nodes.append(if_node("l6_only_price", "Only Price Changed?", 1120, 1580, "={{ $json.only_price_changed === true }}"))
+    nodes.append(if_node("l6_unchanged", "Stock & Price Unchanged?", 900, 1540, "={{ $json.unchanged === true }}"))
+    nodes.append(if_node("l6_only_price", "Only Price Changed?", 1120, 1640, "={{ $json.only_price_changed === true }}"))
     nodes.append(pg_node(
         "l6_save_new_price",
         "Save Updated Price Draft",
         1340,
-        1540,
+        1600,
         """INSERT INTO n8n_sessions (phone, stage, draft, updated_at)
 VALUES ($1, 'AWAITING_CONFIRMATION', $2::jsonb, NOW())
 ON CONFLICT (phone) DO UPDATE SET stage = 'AWAITING_CONFIRMATION', draft = EXCLUDED.draft, updated_at = NOW();""",
@@ -936,7 +998,7 @@ ON CONFLICT (phone) DO UPDATE SET stage = 'AWAITING_CONFIRMATION', draft = EXCLU
         "l6_send_price_changed",
         "Send Price Changed Reply",
         1560,
-        1540,
+        1600,
         "$('Compare Live Price & Stock').first().json.phone",
         "'A store price changed slightly. New Cash on Delivery total: INR ' + $('Compare Live Price & Stock').first().json.new_total + '. Reply YES to confirm or NO to cancel.'",
     ))
@@ -944,7 +1006,7 @@ ON CONFLICT (phone) DO UPDATE SET stage = 'AWAITING_CONFIRMATION', draft = EXCLU
         "l6_send_stock_out",
         "Send Stock Out Reply",
         1340,
-        1650,
+        1710,
         "$('Compare Live Price & Stock').first().json.phone",
         "'An item in your cart just went out of stock, so nothing was ordered. Please send your list again.'",
     ))
@@ -952,16 +1014,16 @@ ON CONFLICT (phone) DO UPDATE SET stage = 'AWAITING_CONFIRMATION', draft = EXCLU
         "l6_check_dup",
         "Check Duplicate Request",
         1120,
-        1460,
+        1520,
         "SELECT master_order_id, response_payload FROM request_deduplication WHERE request_key = $1;",
         "={{ $json.message_id }}",
     ))
-    nodes.append(if_node("l6_new_req", "New Request?", 1340, 1460, "={{ !$json.master_order_id }}"))
+    nodes.append(if_node("l6_new_req", "New Request?", 1340, 1520, "={{ !$json.master_order_id }}"))
     nodes.append(wa_send(
         "l6_resend_conf",
         "Send Earlier Confirmation",
         1560,
-        1510,
+        1570,
         "$('Compare Live Price & Stock').first().json.phone",
         "'Order already confirmed! Order ID: ' + $json.master_order_id + ' | Pay on delivery: INR ' + ($json.response_payload?.grand_total || $('Compare Live Price & Stock').first().json.draft.grand_total)",
     ))
@@ -969,16 +1031,16 @@ ON CONFLICT (phone) DO UPDATE SET stage = 'AWAITING_CONFIRMATION', draft = EXCLU
         "l6_create_orders",
         "Call MCP create_orders",
         1560,
-        1430,
+        1490,
         "create_orders",
         "{ request_key: $('Compare Live Price & Stock').first().json.message_id, customer_phone: $('Compare Live Price & Stock').first().json.phone, customer_language: $('Compare Live Price & Stock').first().json.draft.language || 'English', delivery_address: $('Compare Live Price & Stock').first().json.draft.delivery_address, delivery_lat: $('Compare Live Price & Stock').first().json.draft.delivery_lat, delivery_lng: $('Compare Live Price & Stock').first().json.draft.delivery_lng, delivery_type: $('Compare Live Price & Stock').first().json.draft.delivery_type, stores: $('Compare Live Price & Stock').first().json.draft.stores.map(s => ({ store_id: s.store_id, items: s.items.map(i => ({ product_id: i.product_id, qty: i.qty, expected_unit_price: i.expected_unit_price })) })) }",
     ))
-    nodes.append(if_node("l6_saved", "Order Saved?", 1780, 1430, "={{ $json.result?.structuredContent?.ok === true }}"))
+    nodes.append(if_node("l6_saved", "Order Saved?", 1780, 1490, "={{ $json.result?.structuredContent?.ok === true }}"))
     nodes.append(pg_node(
         "l6_restore_draft",
         "Restore Failed Draft",
         2000,
-        1520,
+        1580,
         """INSERT INTO n8n_sessions (phone, stage, draft, updated_at)
 VALUES ($1, 'AWAITING_CONFIRMATION', $2::jsonb, NOW())
 ON CONFLICT (phone) DO UPDATE SET stage = 'AWAITING_CONFIRMATION', draft = EXCLUDED.draft, updated_at = NOW();""",
@@ -988,11 +1050,11 @@ ON CONFLICT (phone) DO UPDATE SET stage = 'AWAITING_CONFIRMATION', draft = EXCLU
         "l6_send_retry",
         "Send Retry Reply",
         2220,
-        1520,
+        1580,
         "$('Compare Live Price & Stock').first().json.phone",
         "'Could not place your order due to a temporary error. Reply YES to try again.'",
     ))
-    nodes.append(code_node("l6_format_ok", "Format Confirmed Order", 2000, 1400, r"""
+    nodes.append(code_node("l6_format_ok", "Format Confirmed Order", 2000, 1460, r"""
 const base = $('Compare Live Price & Stock').first().json;
 const res = $input.first().json?.result?.structuredContent || {};
 return [{
@@ -1029,11 +1091,11 @@ return [{
         "l7_get_phones",
         "Get Store Phones",
         80,
-        1840,
+        1900,
         "SELECT id AS store_id, name AS store_name, owner_phone FROM stores WHERE id = ANY($1::text[]);",
         "={{ ($json.sub_orders || []).map(s => s.store_id) }}",
     ))
-    nodes.append(code_node("l7_split_store", "Split Per Store", 300, 1840, r"""
+    nodes.append(code_node("l7_split_store", "Split Per Store", 300, 1900, r"""
 const ord = $('Format Confirmed Order').first().json;
 const storeRows = $input.all().map(x => x.json);
 const phoneByStore = new Map(storeRows.map(s => [s.store_id, s.owner_phone]));
@@ -1059,7 +1121,7 @@ return (ord.sub_orders || []).map(sub => {
         "l7_update_deliv",
         "Update Delivery Queue",
         520,
-        1840,
+        1900,
         "update_delivery",
         "{ sub_order_id: $json.sub_order_id, dispatch_status: 'Awaiting Dispatch', eta_minutes: 25 }",
     ))
@@ -1067,11 +1129,11 @@ return (ord.sub_orders || []).map(sub => {
         "l7_notify_shop",
         "Notify Shopkeeper(s)",
         740,
-        1840,
+        1900,
         "$('Split Per Store').item.json.owner_phone",
         "$('Split Per Store').item.json.shopkeeper_alert",
     ))
-    nodes.append(code_node("l7_prep_cust", "Prepare Customer Confirmation", 960, 1840, r"""
+    nodes.append(code_node("l7_prep_cust", "Prepare Customer Confirmation", 960, 1900, r"""
 const ord = $('Format Confirmed Order').first().json;
 return [{
   json: {
@@ -1084,7 +1146,7 @@ return [{
         "l7_confirm_cust",
         "Confirm to Customer",
         1180,
-        1840,
+        1900,
         "$json.phone",
         "$json.customer_confirmation",
     ))
@@ -1092,7 +1154,7 @@ return [{
         "l7_set_confirmed",
         "Set Status Confirmed",
         1400,
-        1840,
+        1900,
         "UPDATE master_orders SET overall_status = 'Confirmed' WHERE order_id = $1 RETURNING order_id;",
         "={{ $('Format Confirmed Order').first().json.master_order_id }}",
     ))
@@ -1100,7 +1162,7 @@ return [{
         "l7_audit",
         "Log Order Event",
         1620,
-        1840,
+        1900,
         "INSERT INTO order_audit_logs (master_order_id, event_type, actor, details) VALUES ($1, 'ORDER_CONFIRMED_AND_DISPATCHED', 'n8n', $2::jsonb);",
         "={{ $('Format Confirmed Order').first().json.master_order_id }}, {{ JSON.stringify({ grand_total: $('Format Confirmed Order').first().json.grand_total }) }}",
     ))
@@ -1108,7 +1170,7 @@ return [{
         "l7_refresh_rag",
         "Refresh Search Index",
         1840,
-        1840,
+        1900,
         "http://ai-service:8000/rag/index",
         method="POST",
         body_expr="={}",
@@ -1116,7 +1178,7 @@ return [{
         headers=[{"name": "Content-Type", "value": "application/json"}],
         continue_err=True,
     ))
-    nodes.append(mcp_call("l7_report", "Fetch Store Report", 2060, 1840, "store_reports", "{}"))
+    nodes.append(mcp_call("l7_report", "Fetch Store Report", 2060, 1900, "store_reports", "{}"))
 
     link("Format Confirmed Order", "Get Store Phones")
     link("Get Store Phones", "Split Per Store")
@@ -1129,12 +1191,12 @@ return [{
     link("Log Order Event", "Refresh Search Index")
     link("Refresh Search Index", "Fetch Store Report")
 
-    # ── LANE 8 (5 working nodes) ─────────────────────────────────────────────
+    # ── LANE 8 (7 working nodes) ─────────────────────────────────────────────
     nodes.append(pg_node(
         "l8_cancel_draft",
         "Cancel Pending Order",
         80,
-        2120,
+        2180,
         "DELETE FROM n8n_sessions WHERE phone = $1;",
         "={{ $json.phone }}",
     ))
@@ -1142,7 +1204,7 @@ return [{
         "l8_send_cancel",
         "Send Cancelled Reply",
         320,
-        2120,
+        2180,
         "$('Route Message').first().json.phone",
         "'Order cancelled. Send a new grocery list anytime!'",
     ))
@@ -1150,7 +1212,7 @@ return [{
         "l8_save_pin",
         "Save Pin",
         600,
-        2120,
+        2180,
         "UPDATE customers SET lat = $2, lng = $3, saved_address = COALESCE($4, saved_address) WHERE phone = $1;",
         "={{ $json.phone }}, {{ $json.lat }}, {{ $json.lng }}, {{ $json.address || 'Pinned WhatsApp location' }}",
     ))
@@ -1158,7 +1220,7 @@ return [{
         "l8_send_pin",
         "Send Pin Saved Reply",
         840,
-        2120,
+        2180,
         "$('Route Message').first().json.phone",
         "'Location pin saved! Now send your grocery list (e.g. 1 Tata Salt, 1 Heritage Milk).'",
     ))
@@ -1166,9 +1228,30 @@ return [{
         "l8_nothing_pending",
         "Nothing Pending Reply",
         1120,
-        2120,
+        2180,
         "$json.phone",
         "'No order is waiting right now. Send your grocery list to get started!'",
+    ))
+    nodes.append(http_node(
+        "l8_send_catalogue",
+        "Send Catalogue",
+        1380,
+        2180,
+        "={{ 'https://graph.facebook.com/v22.0/' + ($json.phone_number_id || $env.WHATSAPP_PHONE_NUMBER_ID) + '/messages' }}",
+        method="POST",
+        body_expr="={{ JSON.stringify({ messaging_product: 'whatsapp', to: $json.phone, type: 'interactive', interactive: { type: 'catalog_message', body: { text: 'Tap View catalogue, pick your items and send the cart.\\nOr just type your list, for example: 1 salt, 2 milk, 1 bread.' }, action: { name: 'catalog_message' } } }) }}",
+        cred=CRED_WA,
+        headers=[{"name": "Content-Type", "value": "application/json"}],
+        timeout=15000,
+        continue_err="branch",
+    ))
+    nodes.append(wa_send(
+        "l8_send_cat_fallback",
+        "Send Catalogue Fallback",
+        1640,
+        2180,
+        "$('Route Message').first().json.phone",
+        "'Catalogue is unavailable right now. Please type your grocery list, e.g. 1 Tata Salt, 1 Heritage Milk, 1 White Bread.'",
     ))
 
     link("Switch Route", "Cancel Pending Order", 3)
@@ -1176,6 +1259,8 @@ return [{
     link("Switch Route", "Save Pin", 4)
     link("Save Pin", "Send Pin Saved Reply")
     link("Switch Route", "Nothing Pending Reply", 5)
+    link("Switch Route", "Send Catalogue", 7)
+    link("Send Catalogue", "Send Catalogue Fallback", 1)
 
     # ── LANE 9 (3 working nodes) ─────────────────────────────────────────────
     nodes.append({
@@ -1183,7 +1268,7 @@ return [{
         "name": "Webhook Trigger (LangGraph)",
         "type": "n8n-nodes-base.webhook",
         "typeVersion": 2,
-        "position": [80, 2380],
+        "position": [80, 2440],
         "webhookId": "indi-langgraph-webhook",
         "parameters": {
             "path": "langgraph",
@@ -1192,7 +1277,7 @@ return [{
             "options": {},
         },
     })
-    nodes.append(code_node("l9_validate", "Validate Agent Request", 320, 2380, r"""
+    nodes.append(code_node("l9_validate", "Validate Agent Request", 320, 2440, r"""
 const item = $input.first();
 const headers = item.json.headers || {};
 const body = item.json.body || item.json;
@@ -1221,7 +1306,7 @@ return [{
         "l9_call_fastapi",
         "FastAPI: LangGraph Agent Run",
         560,
-        2380,
+        2440,
         "http://ai-service:8000/langgraph/run",
         method="POST",
         body_expr="={{ JSON.stringify($json) }}",

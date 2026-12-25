@@ -57,7 +57,7 @@ def _detect_language(text: str) -> str:
 
 def _parse_with_gemini_or_rules(message: str) -> dict[str, Any]:
     api_key = os.environ.get("GEMINI_API_KEY", "").strip()
-    model = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash-lite")
+    model = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite")
 
     if api_key and not api_key.startswith("your_"):
         try:

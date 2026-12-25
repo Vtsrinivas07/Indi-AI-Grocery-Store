@@ -1,6 +1,6 @@
 # Indi AI Kirana (Free Zero-Cost Edition)
 
-WhatsApp-first hyperlocal grocery ordering for neighbourhood **kirana** stores — built with **n8n (84-node / 9-lane workflow)**, **Node.js + TypeScript + MCP Server**, **FastAPI + LangGraph + 768-dim Gemini RAG**, **PostgreSQL 16**, **OpenStreetMap Nominatim**, and **Meta WhatsApp Cloud API**.
+WhatsApp-first hyperlocal grocery ordering for neighbourhood **kirana** stores — built with **n8n (89-node / 9-lane workflow)**, **Node.js + TypeScript + MCP Server**, **FastAPI + LangGraph + 768-dim Gemini RAG**, **PostgreSQL 16**, **OpenStreetMap Nominatim**, and **Meta WhatsApp Cloud API**.
 
 > Designed for **zero recurring cloud cost** on a single laptop via Docker Compose + ngrok free plan + Google Gemini free tier + Meta WhatsApp Sandbox test number.
 
@@ -14,21 +14,21 @@ WhatsApp-first hyperlocal grocery ordering for neighbourhood **kirana** stores �
 | `app` | Node.js 22 + TypeScript + Express | `127.0.0.1:3000` | Hosts `/mcp` (5 MCP tools), REST API, standalone fallback webhook, and `/simulator` UI |
 | `ai-service` | Python 3.11 + FastAPI + LangGraph | `127.0.0.1:8000` | `gemini-embedding-001` (768-dim) local cosine RAG (`/rag/index`, `/rag/search`) + `/langgraph/run` |
 | `n8n-init` | `n8nio/n8n:2.22.6` | — | One-shot init: creates 6 credentials from `.env.demo`, imports all 3 workflows, exits |
-| `n8n` | `n8nio/n8n:2.22.6` | `127.0.0.1:5678` | Runs the 84-node, 9-lane WhatsApp order & AI agent workflow + error workflow |
+| `n8n` | `n8nio/n8n:2.22.6` | `127.0.0.1:5678` | Runs the 89-node, 9-lane WhatsApp order & AI agent workflow + error workflow |
 | `ngrok` | `ngrok/ngrok:latest` | Public HTTPS | Exposes **only** `n8n:5678` to Meta WhatsApp Cloud API |
 
 ---
 
-## 9-Lane n8n Workflow (`n8n/workflow.json` — 84 Working Nodes, 86 Connections)
+## 9-Lane n8n Workflow (`n8n/workflow.json` — 89 Working Nodes, 92 Connections)
 
-1. **Lane 1 — Receive WhatsApp messages (11 nodes):** Meta `X-Hub-Signature-256` verification, message deduplication (`n8n_processed_messages`), 15 messages / 10 min spam rate limit, customer upsert + 30-min session load (`n8n_sessions`), and multilingual routing (`order`, `location`, `confirm`, `cancel`, `pin_only`, `nothing_pending`).
-2. **Lane 2 — Read the order (9 nodes):** Downloads WhatsApp voice notes, photos, and PDFs; fetches RAG combo hints; calls Google Gemini (`gemini-2.5-flash-lite`) with prompt-injection guards; detects English, Hindi, Telugu, Hinglish, and Tenglish.
+1. **Lane 1 — Receive WhatsApp messages (11 nodes):** Meta `X-Hub-Signature-256` verification, message deduplication (`n8n_processed_messages`), 15 messages / 10 min spam rate limit, customer upsert + 30-min session load (`n8n_sessions`), and multilingual 8-way routing (`order`, `location`, `confirm`, `cancel`, `pin_only`, `nothing_pending`, `cart`, `menu`).
+2. **Lane 2 — Read the order (11 nodes):** Looks up WhatsApp catalogue carts (`product_retailer_id`) directly in `products`; downloads WhatsApp voice notes, photos, and PDFs; fetches RAG combo hints; calls Google Gemini (`gemini-3.5-flash-lite`) with prompt-injection guards; detects English, Hindi, Telugu, Hinglish, and Tenglish.
 3. **Lane 3 — No items found (7 nodes):** Read-only AI Agent (`Gemini Chat Model` + 5-turn `Chat Memory` + read-only `MCP Search Tools`) answers product/policy questions (never places orders) or asks for a grocery list.
-4. **Lane 4 — Delivery location (8 nodes):** Uses WhatsApp GPS pin, saved customer coordinates, or OpenStreetMap Nominatim geocoding; rejects city-only matches (`AWAITING_ADDRESS`).
+4. **Lane 4 — Delivery location (9 nodes):** Uses WhatsApp GPS pin, saved customer coordinates, or OpenStreetMap Nominatim geocoding; rejects city-only matches (`AWAITING_ADDRESS`); sends an interactive one-tap `Send location` button with automatic plain-text fallback.
 5. **Lane 5 — Stores, basket & summary (13 nodes):** Calls MCP `search_nearby_stores` (1 km radius) and `search_products`, prefers a single full-match shop (e.g. `Balaji Kirana`) else splits across stores, enforces INR 100 minimum per shop, and saves `AWAITING_CONFIRMATION` draft.
 6. **Lane 6 — Customer replied YES (18 nodes):** Atomically claims draft (`DELETE ... RETURNING *`), re-checks live DB price & stock (prompts again if price changed, stops if sold out), checks `request_deduplication`, calls transactional MCP `create_orders`, and restores draft on transient failure.
 7. **Lane 7 — Notify every store & record order (10 nodes):** Calls MCP `update_delivery` (`Awaiting Dispatch`), alerts every shopkeeper on WhatsApp with COD total + Google Maps pin link, confirms to customer, sets `Confirmed`, writes append-only `order_audit_logs`, refreshes `/rag/index`, and runs MCP `store_reports`.
-8. **Lane 8 — Cancel & other replies (5 nodes):** Handles `NO`/`cancel` (`nahi`, `vaddu`, `kaadu`), standalone location pin (`pin_only`), and `YES`/`NO` when nothing is waiting.
+8. **Lane 8 — Cancel & other replies (7 nodes):** Handles `NO`/`cancel` (`nahi`, `vaddu`, `kaadu`), standalone location pin (`pin_only`), `YES`/`NO` when nothing is waiting, and `MENU` (interactive WhatsApp catalogue with plain-text fallback).
 9. **Lane 9 — LangGraph webhook (3 nodes):** Protected `/webhook/langgraph` endpoint (`x-api-key` required, `auto_confirm=false` by default).
 
 Companion workflows in `n8n/`:

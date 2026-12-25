@@ -3,7 +3,7 @@ set -eu
 
 # ==============================================================================
 # n8n-init: Zero-touch credential & workflow provisioning (Guide Section 12)
-# Creates 6 credentials from environment secrets, imports the 84-node main
+# Creates 6 credentials from environment secrets, imports the 89-node main
 # workflow, meta GET verify workflow, and error-alert workflow, then exits.
 # ==============================================================================
 
@@ -89,7 +89,7 @@ echo "Importing 6 credentials into n8n..."
 n8n import:credentials --input="$CREDS_FILE"
 rm -f "$CREDS_FILE"
 
-echo "Importing error, meta-verify, and 84-node Indi AI Kirana workflows..."
+echo "Importing error, meta-verify, and 89-node Indi AI Kirana workflows..."
 n8n import:workflow --input=/opt/indi-n8n/error-workflow.json
 n8n import:workflow --input=/opt/indi-n8n/meta-verify-workflow.json
 n8n import:workflow --input=/opt/indi-n8n/workflow.json
